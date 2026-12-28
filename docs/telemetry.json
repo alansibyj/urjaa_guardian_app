@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "timestamp_iso": "2026-12-28T12:00:00Z",
+  "demo_mode": true,
+  "system_state": "normal",
+  "fusion_score": 0.12,
+  "pendant": {
+    "online": true,
+    "battery_pct": 84,
+    "lte_connected": true,
+    "gps": {
+      "fix": true,
+      "lat": 12.3456,
+      "lng": 78.9012
+    },
+    "audio": {
+      "detector": "onnx_keyword",
+      "keyword_hit": false,
+      "confidence": 0.08
+    }
+  },
+  "left_watch": {
+    "connected": true,
+    "battery_pct": 78,
+    "heart_rate_bpm": 76,
+    "spo2_pct": 98,
+    "gsr_raw": 412,
+    "stress_score": 0.15,
+    "motion_flag": "idle"
+  },
+  "right_band": {
+    "connected": true,
+    "battery_pct": 81,
+    "motion_flag": "idle",
+    "cutoff_switch_on": false,
+    "armed": false,
+    "manual_trigger": false
+  }
+}

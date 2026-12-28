@@ -1,0 +1,21 @@
+# Python & Raspberry Pi backend
+__pycache__/
+*.pyc
+.venv/
+*.db
+.env
+
+# Flutter / Dart
+app-flutter/build/
+app-flutter/.dart_tool/
+
+# Large audio clips & model checkpoints
+*.wav
+*.mp3
+*.pt
+*.pth
+*.onnx
+
+# OS clutter
+.DS_Store
+Thumbs.db

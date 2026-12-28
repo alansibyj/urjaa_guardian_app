@@ -1,0 +1,22 @@
+{
+  "event_id": "evt_20261228_0001",
+  "timestamp_iso": "2026-12-28T12:05:30Z",
+  "demo_mode": true,
+  "severity": "alert",
+  "fusion_score": 0.89,
+  "trigger_sources": ["audio_keyword", "heart_rate_spike", "rapid_motion"],
+  "location": {
+    "lat": 12.3456,
+    "lng": 78.9012
+  },
+  "snapshot": {
+    "heart_rate_bpm": 134,
+    "gsr_raw": 790,
+    "audio_confidence": 0.86
+  },
+  "actions_taken": {
+    "sms_sent": true,
+    "cloud_uploaded": true,
+    "watch_haptic": true
+  }
+}
