@@ -5,15 +5,24 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Literal, Optional
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+# Load .env before local imports so URJAA_DB_PATH, tokens, and API keys are ready.
+load_dotenv(Path(__file__).resolve().parent / ".env")
+load_dotenv()
+
 import database
+from db_common import get_db, init_schema
+from emergency_contacts import router as emergency_contacts_router
 from fusion import evaluate_fusion
 from providers import DemoProvider, LiveProvider, ScenarioType
+from safe_route import router as safe_route_router
 
 ModeType = Literal["demo", "live"]
 ALERT_COOLDOWN_SEC = 15.0
@@ -164,6 +173,9 @@ async def _stream_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     database.init_db()
+    with get_db() as conn:
+        init_schema(conn)
+
     state.settings = database.get_settings()
     stored_mode = state.settings.get("mode", "demo")
     state.mode = stored_mode if stored_mode in ("demo", "live") else "demo"
@@ -188,9 +200,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
+
+# Routers already carry their own prefixes (/api/safe-route and /api/settings).
+app.include_router(safe_route_router)
+app.include_router(emergency_contacts_router)
 
 
 @app.get("/api/v1/health")

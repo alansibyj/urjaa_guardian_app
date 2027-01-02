@@ -1,0 +1,84 @@
+{
+  "sample_spacing_m": 80,
+  "max_sample_points": 90,
+  "radii_m": {
+    "road_lighting": 120,
+    "safe_poi": 320,
+    "hazard": 250
+  },
+  "hazard_half_life_days": 14,
+  "night_hours_ist": {
+    "start": 19,
+    "end": 6
+  },
+  "weights": {
+    "day": {
+      "lighting": 0.15,
+      "activity_and_help": 0.45,
+      "road_quality": 0.40
+    },
+    "night": {
+      "lighting": 0.45,
+      "activity_and_help": 0.35,
+      "road_quality": 0.20
+    }
+  },
+  "poi_points": {
+    "police": 30,
+    "hospital": 24,
+    "clinic": 12,
+    "pharmacy": 16,
+    "transit": 18,
+    "fuel": 14,
+    "convenience": 10,
+    "cafe_food": 8,
+    "atm_bank": 8
+  },
+  "road_base_scores": {
+    "primary": 88,
+    "primary_link": 84,
+    "secondary": 84,
+    "secondary_link": 80,
+    "tertiary": 76,
+    "tertiary_link": 72,
+    "residential": 66,
+    "living_street": 70,
+    "pedestrian": 78,
+    "footway": 64,
+    "cycleway": 60,
+    "unclassified": 52,
+    "service": 42,
+    "track": 30,
+    "path": 32,
+    "steps": 45
+  },
+  "road_lighting_prior": {
+    "primary": 82,
+    "secondary": 76,
+    "tertiary": 64,
+    "pedestrian": 70,
+    "residential": 48,
+    "footway": 44,
+    "unclassified": 35,
+    "service": 28,
+    "track": 18,
+    "path": 18
+  },
+  "segment_thresholds": {
+    "safe": 70,
+    "caution": 48
+  },
+  "hazard_severity_base": {
+    "1": 6,
+    "2": 11,
+    "3": 18,
+    "4": 26,
+    "5": 35
+  },
+  "emergency_helplines_in": [
+    {"label": "National Emergency", "number": "112", "desc": "Police, Fire & Ambulance"},
+    {"label": "Women Helpline", "number": "1091", "desc": "Women in distress (24x7)"},
+    {"label": "Police", "number": "100", "desc": "Local police control room"},
+    {"label": "Ambulance", "number": "108", "desc": "Medical emergency"}
+  ]
+}
