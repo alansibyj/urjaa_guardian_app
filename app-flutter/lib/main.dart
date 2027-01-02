@@ -1873,7 +1873,7 @@ class NodesPage extends ConsumerWidget {
                 child: _NodeDetailBlock(
                   icon: Icons.watch_outlined,
                   name: 'Smartwatch',
-                  hardware: 'M5Stack StopWatch · MAX30102 · Grove GSR',
+                  hardware: 'ESP32-S3 · MAX30102 · Grove GSR',
                   online: left?.connected == true,
                   bleedColor: left?.connected == true ? p.accent : p.inkFaint,
                   batteryPct: left?.connected == true ? left?.batteryPct : null,

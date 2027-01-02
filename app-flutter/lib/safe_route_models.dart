@@ -1,4 +1,6 @@
 import 'package:latlong2/latlong.dart';
+typedef ScoredStepMap = Map<String, dynamic>;
+
 
 class PlaceSuggestion {
   final String label;
@@ -49,6 +51,8 @@ class ScoredRoute {
   final double hazardPenalty;
   final List<String> warnings;
   final List<String> instructions;
+  final List<ScoredStepMap> steps;
+
   final List<LatLng> points;
   final List<RouteSegment> segments;
 
@@ -67,6 +71,7 @@ class ScoredRoute {
     required this.hazardPenalty,
     required this.warnings,
     required this.instructions,
+    this.steps = const [],
     required this.points,
     required this.segments,
   });
@@ -88,6 +93,10 @@ class ScoredRoute {
       hazardPenalty: ((bd['hazard_penalty'] ?? 0) as num).toDouble(),
       warnings: ((j['warnings'] as List?) ?? const []).map((e) => e.toString()).toList(),
       instructions: ((j['instructions'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      steps: ((j['steps'] as List?) ?? const [])
+          .whereType()
+          .map((s) => Map<String, dynamic>.from(s))
+          .toList(),
       points: ((j['points'] as List?) ?? const [])
           .map((p) => LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()))
           .toList(),

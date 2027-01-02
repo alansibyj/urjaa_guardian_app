@@ -36,6 +36,29 @@ def _ors_key() -> str:
     return os.getenv("ORS_API_KEY", "").strip()
 
 
+def _infer_maneuver(text: str) -> str:
+    t = text.lower()
+    if "u-turn" in t or "uturn" in t:
+        return "uturn"
+    if "sharp left" in t:
+        return "sharp_left"
+    if "slight left" in t or "keep left" in t:
+        return "slight_left"
+    if "left" in t:
+        return "left"
+    if "sharp right" in t:
+        return "sharp_right"
+    if "slight right" in t or "keep right" in t:
+        return "slight_right"
+    if "right" in t:
+        return "right"
+    if "roundabout" in t or "rotary" in t:
+        return "roundabout"
+    if "arrive" in t or "destination" in t:
+        return "arrive"
+    return "straight"
+
+
 class RouteRequest(BaseModel):
     start_lat: float = Field(ge=-90, le=90)
     start_lon: float = Field(ge=-180, le=180)
@@ -162,12 +185,31 @@ async def _fetch_ors_candidates(req: RouteRequest) -> list[dict[str, Any]]:
             continue
         summary = feat.get("properties", {}).get("summary", {})
         steps_out: list[str] = []
+        struct_steps: list[dict[str, Any]] = []
         for seg in feat.get("properties", {}).get("segments", []):
             for st in seg.get("steps", []):
-                instr = st.get("instruction")
-                dist = st.get("distance")
+                instr = str(st.get("instruction") or "").strip()
+                dist = round(float(st.get("distance") or 0.0))
+                dur = round(float(st.get("duration") or 0.0))
+                wp = st.get("way_points") or []
+                cidx = int(wp[0]) if isinstance(wp, list) and wp and isinstance(wp[0], int) else 0
+                cidx = max(0, min(cidx, len(coords_latlon) - 1))
+                pt = coords_latlon[cidx]
                 if instr:
-                    steps_out.append(f"{instr} ({round(float(dist or 0))} m)")
+                    steps_out.append(f"{instr} ({dist} m)")
+                    struct_steps.append(
+                        {
+                            "index": len(struct_steps),
+                            "instruction": instr,
+                            "street": str(st.get("name") or ""),
+                            "distance_m": dist,
+                            "duration_s": dur,
+                            "maneuver": _infer_maneuver(instr),
+                            "lat": pt[0],
+                            "lon": pt[1],
+                            "coord_index": cidx,
+                        }
+                    )
         candidates.append(
             {
                 "id": f"ors-{idx}",
@@ -175,7 +217,8 @@ async def _fetch_ors_candidates(req: RouteRequest) -> list[dict[str, Any]]:
                 "coords": coords_latlon,
                 "distance_m": round(float(summary.get("distance", 0.0))),
                 "duration_s": round(float(summary.get("duration", 0.0))),
-                "instructions": steps_out[:20],
+                "instructions": steps_out,
+                "steps": struct_steps,
             }
         )
     return candidates
@@ -203,24 +246,47 @@ async def _fetch_geoapify_candidate(req: RouteRequest) -> list[dict[str, Any]]:
     raw_lines = geom.get("coordinates", [])
     # Geoapify returns MultiLineString.
     coords_latlon: list[tuple[float, float]] = []
+    leg_offsets: list[int] = []
     if geom.get("type") == "MultiLineString":
         for line in raw_lines:
+            leg_offsets.append(len(coords_latlon))
             for c in line:
                 if len(c) >= 2:
                     coords_latlon.append((float(c[1]), float(c[0])))
     elif geom.get("type") == "LineString":
+        leg_offsets.append(0)
         coords_latlon = [(float(c[1]), float(c[0])) for c in raw_lines if len(c) >= 2]
     if len(coords_latlon) < 2:
         return []
 
     props = feat.get("properties", {})
     steps_out: list[str] = []
-    for leg in props.get("legs", []):
+    struct_steps: list[dict[str, Any]] = []
+    for leg_idx, leg in enumerate(props.get("legs", [])):
+        base_off = leg_offsets[leg_idx] if leg_idx < len(leg_offsets) else 0
         for st in leg.get("steps", []):
-            instr = (st.get("instruction") or {}).get("text")
-            dist = st.get("distance")
+            instr = str((st.get("instruction") or {}).get("text") or "").strip()
+            dist = round(float(st.get("distance") or 0.0))
+            dur = round(float(st.get("time") or 0.0))
+            raw_from = st.get("from_index")
+            cidx = base_off + int(raw_from) if isinstance(raw_from, int) else base_off
+            cidx = max(0, min(cidx, len(coords_latlon) - 1))
+            pt = coords_latlon[cidx]
             if instr:
-                steps_out.append(f"{instr} ({round(float(dist or 0))} m)")
+                steps_out.append(f"{instr} ({dist} m)")
+                struct_steps.append(
+                    {
+                        "index": len(struct_steps),
+                        "instruction": instr,
+                        "street": str(st.get("name") or ""),
+                        "distance_m": dist,
+                        "duration_s": dur,
+                        "maneuver": _infer_maneuver(instr),
+                        "lat": pt[0],
+                        "lon": pt[1],
+                        "coord_index": cidx,
+                    }
+                )
     return [
         {
             "id": "geoapify-0",
@@ -228,7 +294,8 @@ async def _fetch_geoapify_candidate(req: RouteRequest) -> list[dict[str, Any]]:
             "coords": coords_latlon,
             "distance_m": round(float(props.get("distance", 0.0))),
             "duration_s": round(float(props.get("time", 0.0))),
-            "instructions": steps_out[:20],
+            "instructions": steps_out,
+            "steps": struct_steps,
         }
     ]
 
@@ -257,6 +324,7 @@ async def get_safe_routes(req: RouteRequest) -> dict[str, Any]:
                     "duration_s": cand["duration_s"],
                     "points": [[lat, lon] for lat, lon in cand["coords"]],
                     "instructions": cand["instructions"],
+                    "steps": cand["steps"],
                     **s,
                 }
             )

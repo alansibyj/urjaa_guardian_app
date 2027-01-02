@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'safe_route_models.dart';
+import 'safe_route_nav_page.dart';
 import 'safe_route_service.dart';
 
 class SafeRoutePage extends StatefulWidget {
@@ -38,6 +39,7 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
 
   late SafeRouteService _api;
   Timer? _debounce;
+  int _searchSeq = 0;
 
   int _tabIndex = 0; // 0: Route, 1: Help Nearby, 2: Reports
   String _timeMode = 'auto'; // auto | day | night
@@ -187,23 +189,90 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
   void _onSearchChanged(String text, {required bool isStart}) {
     _editingStart = isStart;
     _debounce?.cancel();
-    if (text.trim().length < 2) {
-      setState(() => _suggestions = const []);
+    final seq = ++_searchSeq;
+    // Clear previously pinned coordinates so edited text never routes to a stale point.
+    setState(() {
+      if (isStart) {
+        _startPoint = null;
+      } else {
+        _endPoint = null;
+      }
+      if (text.trim().length < 2) {
+        _suggestions = const [];
+      }
+    });
+    final trimmed = text.trim();
+    if (trimmed.length < 2) {
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 350), () async {
       try {
         final hits = await _api.autocomplete(
-          text.trim(),
+          trimmed,
           nearLat: _focusPoint.latitude,
           nearLon: _focusPoint.longitude,
         );
-        if (!mounted) return;
+        if (!mounted || seq != _searchSeq) return;
         setState(() => _suggestions = hits);
       } catch (e) {
+        if (!mounted || seq != _searchSeq) return;
         _setStatus(e.toString(), isError: true);
       }
     });
+  }
+
+  LatLng? _tryParseCoords(String raw) {
+    final match = RegExp(r'^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$')
+        .firstMatch(raw);
+    if (match == null) return null;
+    final lat = double.tryParse(match.group(1)!);
+    final lon = double.tryParse(match.group(2)!);
+    if (lat == null || lon == null) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    return LatLng(lat, lon);
+  }
+
+  Future<LatLng?> _resolveTypedPoint(
+    String raw, {
+    required bool isStart,
+    required LatLng bias,
+  }) async {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    final parsed = _tryParseCoords(trimmed);
+    if (parsed != null) {
+      if (!mounted) return null;
+      setState(() {
+        if (isStart) {
+          _startPoint = parsed;
+          _pickingStartOnMap = false;
+        } else {
+          _endPoint = parsed;
+        }
+      });
+      return parsed;
+    }
+
+    final hits = await _api.autocomplete(
+      trimmed,
+      nearLat: bias.latitude,
+      nearLon: bias.longitude,
+    );
+    if (hits.isEmpty) return null;
+    final best = hits.first;
+    if (!mounted) return null;
+    setState(() {
+      if (isStart) {
+        _startPoint = best.point;
+        _fromCtrl.text = best.label;
+        _pickingStartOnMap = false;
+      } else {
+        _endPoint = best.point;
+        _toCtrl.text = best.label;
+      }
+    });
+    return best.point;
   }
 
   void _applySuggestion(PlaceSuggestion s) {
@@ -253,21 +322,77 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
   }
 
   Future<void> _computeRoutes() async {
-    if (_startPoint == null || _endPoint == null) {
+    _debounce?.cancel();
+    _searchSeq++;
+
+    var start = _startPoint;
+    var end = _endPoint;
+    final fromText = _fromCtrl.text.trim();
+    final toText = _toCtrl.text.trim();
+
+    if ((start == null && fromText.isEmpty) || (end == null && toText.isEmpty)) {
       _setStatus('Set both From and To points (search, GPS, or tap the map).', isError: true);
       return;
     }
+
     setState(() {
       _loadingRoutes = true;
       _statusMsg = null;
       _suggestions = const [];
     });
+
+    if (start == null) {
+      try {
+        start = await _resolveTypedPoint(fromText, isStart: true, bias: _focusPoint);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _loadingRoutes = false);
+        _setStatus(
+          'Could not resolve From "$fromText" — pick a suggestion, tap the map, or enter lat, lon. ($e)',
+          isError: true,
+        );
+        return;
+      }
+      if (start == null) {
+        if (!mounted) return;
+        setState(() => _loadingRoutes = false);
+        _setStatus(
+          'No place found for From "$fromText" — pick a suggestion, tap the map, or enter lat, lon.',
+          isError: true,
+        );
+        return;
+      }
+    }
+
+    if (end == null) {
+      try {
+        end = await _resolveTypedPoint(toText, isStart: false, bias: start);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _loadingRoutes = false);
+        _setStatus(
+          'Could not resolve To "$toText" — pick a suggestion, tap the map, or enter lat, lon. ($e)',
+          isError: true,
+        );
+        return;
+      }
+      if (end == null) {
+        if (!mounted) return;
+        setState(() => _loadingRoutes = false);
+        _setStatus(
+          'No place found for To "$toText" — pick a suggestion, tap the map, or enter lat, lon.',
+          isError: true,
+        );
+        return;
+      }
+    }
+
     try {
       final res = await _api.fetchRoutes(
-        startLat: _startPoint!.latitude,
-        startLon: _startPoint!.longitude,
-        endLat: _endPoint!.latitude,
-        endLon: _endPoint!.longitude,
+        startLat: start.latitude,
+        startLon: start.longitude,
+        endLat: end.latitude,
+        endLon: end.longitude,
         timeMode: _timeMode,
       );
       if (!mounted) return;
@@ -373,6 +498,48 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
       setState(() => _speaking = false);
       _setStatus('Voice preview unavailable in this browser/device.', isError: true);
     }
+  }
+
+  Future<void> _startNavigation(ScoredRoute route) async {
+    if (route.points.length < 2) {
+      _setStatus('This route has too few coordinates to navigate.', isError: true);
+      return;
+    }
+    if (_speaking) {
+      await _tts.stop();
+      if (mounted) setState(() => _speaking = false);
+    }
+    if (!mounted) return;
+    final dest = _toCtrl.text.trim().isNotEmpty ? _toCtrl.text.trim() : 'Destination';
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (navCtx) => SafeRouteNavPage(
+          points: route.points,
+          rawSteps: route.steps,
+          fallbackInstructions: route.instructions,
+          destinationLabel: dest,
+          routeLabel: route.label,
+          safetyScore: route.safetyScore.round(),
+          totalDistanceM: route.distanceM,
+          totalDurationS: route.durationS,
+          onSpeak: (text) async {
+            try {
+              await _tts.stop();
+              await _tts.speak(text);
+            } catch (_) {}
+          },
+          onHelpNearby: () {
+            Navigator.of(navCtx).pop();
+            if (!mounted) return;
+            setState(() => _tabIndex = 1);
+            _loadNearbyHelp();
+          },
+        ),
+      ),
+    );
+    try {
+      await _tts.stop();
+    } catch (_) {}
   }
 
   Future<void> _copyNumber(String number) async {
@@ -634,6 +801,8 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
           controller: _toCtrl,
           onTap: () => setState(() => _pickingStartOnMap = false),
           onChanged: (v) => _onSearchChanged(v, isStart: false),
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _computeRoutes(),
           style: TextStyle(fontSize: 13, color: ink),
           decoration: InputDecoration(
             labelText: 'To (search or tap map for B)',
@@ -744,10 +913,25 @@ class _SafeRoutePageState extends State<SafeRoutePage> {
               ),
             ),
           if (sel != null)
-            OutlinedButton.icon(
-              icon: Icon(_speaking ? Icons.stop : Icons.volume_up_outlined, size: 18),
-              label: Text(_speaking ? 'Stop Voice Preview' : 'Read Route Aloud'),
-              onPressed: _toggleSpeakRoute,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E7D67),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.navigation_rounded, size: 18),
+                  label: const Text('Start Navigation'),
+                  onPressed: () => _startNavigation(sel),
+                ),
+                OutlinedButton.icon(
+                  icon: Icon(_speaking ? Icons.stop : Icons.volume_up_outlined, size: 18),
+                  label: Text(_speaking ? 'Stop Voice Preview' : 'Read Route Aloud'),
+                  onPressed: _toggleSpeakRoute,
+                ),
+              ],
             ),
         ],
       ],
